@@ -1,0 +1,45 @@
+version: 2.1
+jobs:
+  validation:
+    docker:
+      - image: cimg/python:3.12
+    resource_class: large
+    environment:
+      UV_CONCURRENT_BUILDS: '1'
+      UV_CONCURRENT_INSTALLS: '2'
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - checkout
+      - run:
+          name: Validate the exact PR commit
+          no_output_timeout: 15m
+          command: |
+            set -euo pipefail
+            case "$CIRCLE_BRANCH" in rustling/qa/*-circleci) ;; *) exit 1 ;; esac
+            test "$(git rev-parse HEAD)" = "$CIRCLE_SHA1"
+            git checkout --detach HEAD^
+            python -m pip install --no-cache-dir uv
+            timeout 30m bash -e -o pipefail <<'BASH'
+            uv venv --python 3.12 .venv
+            args=(-e '.[dev,full]' 'ruff==0.16.7' black isort)
+            for package in packages/*; do
+              if test -f "$package/pyproject.toml"; then
+                args+=(-e "$package")
+              fi
+            done
+            uv --no-cache pip install "${args[@]}"
+            # RUSTLING_TOUCHED_TESTS
+            .venv/bin/python -m pytest -m contract --no-cov
+            .venv/bin/ruff check
+            make format
+            git diff --exit-code
+            BASH
+workflows:
+  rustling-lobster-validation:
+    jobs:
+      - validation:
+          filters:
+            branches:
+              only: /^rustling\/qa\/.*-circleci$/
