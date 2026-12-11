@@ -1,0 +1,45 @@
+name: Linux contract validation
+on:
+  push:
+    branches: [validation/linux-contract-baseline]
+    paths: ['.github/workflows/contract-validation.yml']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      UV_CONCURRENT_BUILDS: '1'
+      UV_CONCURRENT_INSTALLS: '2'
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: the-omics-os/lobster
+          ref: 3b8d037934b0cd3c09bc4308fcd6dc18aac87f97
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
+        with:
+          enable-cache: false
+      - name: Install root and local packages
+        run: |
+          git rev-parse HEAD
+          head -n 2 /proc/meminfo
+          df -h .
+          uv venv --python 3.12 .venv
+          install_args=(-e ".[dev,full]")
+          for package in packages/*; do
+            if test -f "$package/pyproject.toml"; then
+              install_args+=(-e "$package")
+            fi
+          done
+          uv --no-cache pip install "${install_args[@]}"
+          df -h .
+      - name: Run contract suite
+        run: .venv/bin/python -m pytest -m contract --no-cov
